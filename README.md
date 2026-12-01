@@ -126,7 +126,7 @@ Gitlane needs **Git 2.31 or newer** on your `PATH`.
 >
 > Windows and Linux builds are newer and less tested than the macOS one. Please [report anything odd](https://github.com/alouini333/gitlane/issues/new/choose).
 
-When a new version is out, an **Update available** button appears in the toolbar. It shows the release notes and downloads the installer for your system. You can check by hand or turn the automatic check off in *Preferences → Updates*.
+When a new version is out, an **Update available** button appears in the toolbar. It shows the release notes and downloads the installer for your system. To check by hand, choose *Check for Updates…* (in the Gitlane menu on macOS, the Help menu on Windows and Linux) or click *Check for updates* on the welcome screen. The automatic check can be turned off in *Preferences → Updates*.
 
 ### Windows with WSL
 

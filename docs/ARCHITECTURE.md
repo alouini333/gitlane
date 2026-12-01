@@ -20,6 +20,7 @@ src/
     terminal.ts        PTY sessions (node-pty) for the integrated terminal
     wsl.ts             repositories inside WSL: maps \\wsl.localhost paths, runs programs via wsl.exe
     updates.ts         update check against the latest GitHub release
+    menu.ts            application menu: Check for Updates… and the Help links
     ai/
       adapter.ts       provider-neutral interface, SSE reader
       anthropic.ts     Claude via the official Anthropic SDK

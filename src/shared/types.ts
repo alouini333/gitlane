@@ -556,10 +556,14 @@ export interface TerminalBridge {
 }
 
 /** What the preload script exposes on window.bridge. */
+/** Something chosen in the application menu that the window carries out. */
+export type MenuCommand = 'check-updates'
+
 export interface Bridge {
   app(method: string, args: unknown[]): Promise<ApiResult<unknown>>
   repo(path: string, method: string, args: unknown[]): Promise<ApiResult<unknown>>
   onRepoChanged(cb: (e: RepoChangeEvent) => void): () => void
+  onMenu(cb: (command: MenuCommand) => void): () => void
   terminal: TerminalBridge
   agent(method: string, args: unknown[]): Promise<ApiResult<unknown>>
   onAgentEvent(cb: (e: import('./agent').AgentEvent) => void): () => void

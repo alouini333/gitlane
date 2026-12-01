@@ -3378,6 +3378,19 @@ body.resizing-v .terminal-resize {
 .welcome-update {
   margin-left: auto;
 }
+.welcome-version {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 3px;
+  color: var(--dim);
+  font-size: 11px;
+}
+.welcome-version .link-btn:disabled {
+  color: var(--dim);
+  cursor: default;
+  text-decoration: none;
+}
 .modal.update-dialog {
   width: 560px;
   max-height: calc(86vh - 16px);

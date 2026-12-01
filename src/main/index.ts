@@ -2,11 +2,12 @@ import { execFile, spawn } from 'node:child_process'
 import { existsSync } from 'node:fs'
 import { mkdir, readFile, writeFile } from 'node:fs/promises'
 import { delimiter, join } from 'node:path'
-import { BrowserWindow, app, clipboard, dialog, ipcMain, net, safeStorage, shell, type WebContents } from 'electron'
-import type { ApiResult, AppApi, RepoChangeEvent } from '../shared/types'
+import { BrowserWindow, Menu, app, clipboard, dialog, ipcMain, net, safeStorage, shell, type WebContents } from 'electron'
+import type { ApiResult, AppApi, MenuCommand, RepoChangeEvent } from '../shared/types'
 import { REPO_METHODS, Repository, resolveRepoRoot } from './git/repository'
 import { runGit, runGitForPath } from './git/runner'
-import { checkForUpdate } from './updates'
+import { menuTemplate } from './menu'
+import { RELEASES_REPO, checkForUpdate } from './updates'
 import { parseWslPath, wslShell } from './wsl'
 import { setFetch } from './github'
 import { TerminalManager } from './terminal'
@@ -316,7 +317,7 @@ async function loadShellPath() {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms))
 
-function createWindow() {
+function createWindow(): BrowserWindow {
   const capture = process.env.GITLANE_CAPTURE
   const win = new BrowserWindow({
     width: 1440,
@@ -376,6 +377,28 @@ function createWindow() {
 
   if (process.env.ELECTRON_RENDERER_URL) void win.loadURL(process.env.ELECTRON_RENDERER_URL)
   else void win.loadFile(join(__dirname, '../renderer/index.html'))
+  return win
+}
+
+// ------------------------------------------------------------------ menu
+
+/** Hand a menu command to the focused window (opening one if every window is closed, as on macOS). */
+function sendMenuCommand(command: MenuCommand) {
+  const win = BrowserWindow.getFocusedWindow() ?? BrowserWindow.getAllWindows()[0]
+  if (win && !win.webContents.isLoading()) {
+    win.webContents.send('menu', command)
+    return
+  }
+  const target = win ?? createWindow()
+  target.webContents.once('did-finish-load', () => target.webContents.send('menu', command))
+}
+
+function setMenu() {
+  const template = menuTemplate(process.platform, app.name, `https://github.com/${RELEASES_REPO}`, {
+    send: sendMenuCommand,
+    openUrl: (url) => void shell.openExternal(url)
+  })
+  Menu.setApplicationMenu(Menu.buildFromTemplate(template))
 }
 
 app.setName('Gitlane')
@@ -387,6 +410,7 @@ app.whenReady().then(async () => {
   // Use Chromium's network stack for GitHub requests (respects system proxy settings).
   setFetch((url, init) => net.fetch(url, init))
   setAiFetch((url, init) => net.fetch(url, init))
+  setMenu()
   createWindow()
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow()
