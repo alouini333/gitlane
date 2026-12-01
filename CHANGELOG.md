@@ -8,6 +8,7 @@ All notable changes to Gitlane are documented here. The format follows [Keep a C
 
 - **Repositories inside WSL** on Windows: open a repository under `\\wsl.localhost\<distro>\…` and git, the integrated terminal and the coding agent's commands run inside that Linux distribution, with its git config, credentials and SSH keys.
 - **Update check:** when a newer release is out, an "Update available" button shows its notes and downloads the installer for your system. Check by hand or turn it off in *Preferences → Updates*.
+- **"Viewed" checkboxes** in a pull request's *Files changed* tab, like on github.com. Ticking one folds the file away. The state is saved on GitHub, so it's still there next time, in Gitlane or in the browser. A file that changed since you viewed it is marked "Changed since last view".
 
 ### Fixed
 

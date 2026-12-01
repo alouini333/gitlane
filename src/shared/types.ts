@@ -309,7 +309,14 @@ export interface PrFile {
   deletions: number
   /** Null when GitHub doesn't provide a patch (binary or very large files). */
   diff: FileDiff | null
+  /**
+   * Whether you marked the file as viewed on GitHub. "dismissed": you did, but it changed since.
+   * Null when GitHub didn't say (an older GitHub Enterprise, for example).
+   */
+  viewed: PrViewedState | null
 }
+
+export type PrViewedState = 'viewed' | 'unviewed' | 'dismissed'
 
 /** Identifies a PR for mutations: GraphQL node id plus number for REST calls. */
 export interface PrRef {
@@ -447,6 +454,8 @@ export interface RepoApi {
   prAddReviewComment(pr: PrRef, comment: NewReviewComment): Promise<void>
   prReplyToThread(pr: PrRef, threadId: string, firstCommentId: number, body: string, pendingReviewId?: string): Promise<void>
   prResolveThread(threadId: string, resolved: boolean): Promise<void>
+  /** Mark a file as viewed (or not) on GitHub, like the "Viewed" checkbox on github.com. */
+  prSetFileViewed(pr: PrRef, file: string, viewed: boolean): Promise<void>
   prSubmitReview(pr: PrRef, event: ReviewEvent, body: string, pendingReviewId?: string): Promise<void>
   prDiscardReview(reviewId: string): Promise<void>
   prUpdate(pr: PrRef, fields: { title?: string; body?: string }): Promise<void>

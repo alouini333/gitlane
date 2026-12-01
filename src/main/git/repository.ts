@@ -537,6 +537,10 @@ export class Repository implements RepoApi {
     return prs.resolveThread(this.path, threadId, resolved)
   }
 
+  prSetFileViewed(pr: PrRef, file: string, viewed: boolean): Promise<void> {
+    return prs.setFileViewed(this.path, pr, file, viewed)
+  }
+
   prSubmitReview(pr: PrRef, event: ReviewEvent, body: string, pendingReviewId?: string): Promise<void> {
     return prs.submitReview(this.path, pr, event, body, pendingReviewId)
   }
