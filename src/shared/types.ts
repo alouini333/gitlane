@@ -83,7 +83,35 @@ export interface RepoSnapshot {
   stashes: Stash[]
   remotes: string[]
   status: Status
+  worktrees: Worktree[]
 }
+
+/** A working tree of the repository (`git worktree list`). */
+export interface Worktree {
+  path: string
+  /** Branch checked out there (short name), or null when HEAD is detached. */
+  branch: string | null
+  head: string | null
+  /** The repository's main working tree (the one with the .git folder). */
+  main: boolean
+  /** The working tree open in Gitlane. */
+  current: boolean
+  /** The repository itself is bare: this entry has no files to open. */
+  bare: boolean
+  /** Locked against pruning and removal; the reason, or '' when none was given. Null when unlocked. */
+  locked: string | null
+  /** Its folder is gone; pruning makes git forget it. */
+  prunable: boolean
+}
+
+/** What to check out in a new worktree. */
+export type WorktreeTarget =
+  /** An existing local branch. */
+  | { kind: 'branch'; branch: string }
+  /** A new branch starting at startPoint (tracking it when it is a remote branch and track is set). */
+  | { kind: 'new'; branch: string; startPoint: string; track?: boolean }
+  /** A commit, without a branch. */
+  | { kind: 'detach'; rev: string }
 
 export type DiffTarget =
   | { kind: 'unstaged'; path: string; untracked?: boolean; conflicted?: boolean }
@@ -467,6 +495,14 @@ export interface RepoApi {
   prSetLabels(pr: PrRef, add: string[], remove: string[]): Promise<void>
   createPullRequest(pr: NewPullRequest): Promise<{ number: number; url: string }>
   checkoutPullRequest(number: number, headRef: string, headRepo: string | null, policy?: DirtyPolicy): Promise<SwitchResult>
+  /** Check a pull request out in a new worktree at `path` (or find the worktree that already has its branch). */
+  checkoutPullRequestInWorktree(number: number, headRef: string, headRepo: string | null, path: string): Promise<{ path: string; branch: string; existing: boolean }>
+
+  /** Create a worktree at `path` (an absolute path) and return it. */
+  addWorktree(path: string, target: WorktreeTarget): Promise<string>
+  removeWorktree(path: string, force: boolean): Promise<void>
+  lockWorktree(path: string, locked: boolean): Promise<void>
+  pruneWorktrees(): Promise<void>
 }
 
 /** App-level operations (not bound to a repository). */
@@ -520,10 +556,14 @@ export interface TerminalBridge {
 }
 
 /** What the preload script exposes on window.bridge. */
+/** Something chosen in the application menu that the window carries out. */
+export type MenuCommand = 'check-updates'
+
 export interface Bridge {
   app(method: string, args: unknown[]): Promise<ApiResult<unknown>>
   repo(path: string, method: string, args: unknown[]): Promise<ApiResult<unknown>>
   onRepoChanged(cb: (e: RepoChangeEvent) => void): () => void
+  onMenu(cb: (command: MenuCommand) => void): () => void
   terminal: TerminalBridge
   agent(method: string, args: unknown[]): Promise<ApiResult<unknown>>
   onAgentEvent(cb: (e: import('./agent').AgentEvent) => void): () => void

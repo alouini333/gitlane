@@ -49,6 +49,18 @@ export function toWindowsPath(loc: WslLocation, linuxPath: string): string {
   return `${loc.root}\\${parts.join('\\')}`
 }
 
+/** The Linux path of a Windows path, as seen from the distribution of `loc` (the reverse of toWindowsPath). */
+export function toLinuxPath(loc: WslLocation, windowsPath: string): string {
+  const inside = parseWslPath(windowsPath)
+  if (inside) {
+    if (inside.distro.toLowerCase() !== loc.distro.toLowerCase()) throw new Error(`${windowsPath} is in another WSL distribution than the repository (${loc.distro}).`)
+    return inside.linuxPath
+  }
+  const drive = /^([a-z]):[\\/]*(.*)$/i.exec(windowsPath)
+  if (drive) return `/mnt/${drive[1].toLowerCase()}/${drive[2].split(/[\\/]+/).filter(Boolean).join('/')}`.replace(/\/$/, '')
+  return windowsPath.replace(/\\/g, '/')
+}
+
 /** Environment with `keys` added to WSLENV, so wsl.exe passes them on to Linux. */
 export function withWslEnv(env: NodeJS.ProcessEnv, keys: string[]): NodeJS.ProcessEnv {
   const shared = (env.WSLENV ?? '').split(':').filter(Boolean)

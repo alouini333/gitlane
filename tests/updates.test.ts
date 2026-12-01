@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { menuTemplate } from '../src/main/menu'
 import { checkForUpdate, compareVersions, installerFor, notesWithoutDownloads, RELEASES_REPO } from '../src/main/updates'
 
 const FILES = [
@@ -100,5 +101,37 @@ describe('checkForUpdate', () => {
       throw new TypeError('fetch failed')
     }) as unknown as typeof fetch
     await expect(checkForUpdate({ ...mac, current: '0.1.0', fetch: offline })).rejects.toThrow(/Couldn’t reach GitHub/)
+  })
+})
+
+describe('application menu', () => {
+  type Item = import('electron').MenuItemConstructorOptions
+  const items = (menu: Item) => (menu.submenu as Item[]).filter((i) => i.type !== 'separator')
+  const build = (platform: NodeJS.Platform) => {
+    const sent: string[] = []
+    const opened: string[] = []
+    const template = menuTemplate(platform, 'Gitlane', 'https://github.com/alouini333/gitlane', { send: (c) => sent.push(c), openUrl: (u) => opened.push(u) })
+    return { template, sent, opened }
+  }
+
+  it('puts "Check for Updates…" in the app menu on macOS and in Help elsewhere', () => {
+    const mac = build('darwin')
+    expect(mac.template[0].label).toBe('Gitlane')
+    const appItems = items(mac.template[0])
+    expect(appItems.map((i) => i.label ?? i.role)).toEqual(['about', 'Check for Updates…', 'services', 'hide', 'hideOthers', 'unhide', 'quit'])
+    ;(appItems[1].click as () => void)()
+    expect(mac.sent).toEqual(['check-updates'])
+    expect(items(mac.template.at(-1)!).map((i) => i.label)).toEqual(['Gitlane on GitHub', 'Report an Issue'])
+
+    for (const platform of ['win32', 'linux'] as const) {
+      const other = build(platform)
+      expect(other.template.map((m) => m.role)).toEqual(['fileMenu', 'editMenu', 'viewMenu', 'windowMenu', 'help'])
+      const help = items(other.template.at(-1)!)
+      expect(help.map((i) => i.label)).toEqual(['Check for Updates…', 'Gitlane on GitHub', 'Report an Issue'])
+      ;(help[0].click as () => void)()
+      ;(help[2].click as () => void)()
+      expect(other.sent).toEqual(['check-updates'])
+      expect(other.opened).toEqual(['https://github.com/alouini333/gitlane/issues/new'])
+    }
   })
 })

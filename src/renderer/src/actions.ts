@@ -5,6 +5,7 @@ import { app, repoApi } from './api'
 import { updateSettings, useSettings, type RemoteDoubleClick } from './settings'
 import { ask, confirm, loadGitHub, openRepo, resetDraft, run, toast, useStore } from './store'
 import { errorMessage, plural, shortSha } from './util'
+import { openWorktreeOf } from './worktrees'
 
 const state = () => useStore.getState()
 const snap = () => state().snap!
@@ -111,7 +112,8 @@ async function switchBranch(target: SwitchTarget, label: string, progress: strin
 
 export async function checkoutRef(ref: Ref) {
   if (ref.type === 'head') {
-    if (!ref.current) await switchBranch({ kind: 'branch', branch: ref.short }, ref.short, `Checking out ${ref.short}`)
+    // A branch can be checked out in only one worktree: go to that one instead.
+    if (!ref.current && !(await openWorktreeOf(ref.short))) await switchBranch({ kind: 'branch', branch: ref.short }, ref.short, `Checking out ${ref.short}`)
   } else if (ref.type === 'remote') {
     await checkoutRemote(ref, useSettings.getState().remoteDoubleClick)
   } else {
@@ -129,6 +131,7 @@ export const resetLocalToRemote = (ref: Ref) => checkoutRemote(ref, 'reset')
 async function checkoutRemote(ref: Ref, mode: RemoteDoubleClick) {
   const local = remoteBranchName(ref)
   const existing = snap().refs.find((r) => r.type === 'head' && r.short === local)
+  if (existing && !existing.current && (await openWorktreeOf(local))) return
   if (!existing) {
     await switchBranch({ kind: 'track', branch: local, remoteRef: ref.short }, local, `Checking out ${local}`)
     return
@@ -535,4 +538,12 @@ export function openUrl(url: string) {
 export function revealFile(relPath: string) {
   const root = state().repoPath
   if (root) void app.revealPath(`${root}/${relPath}`)
+}
+
+export function openPathInTerminal(path: string) {
+  app.openTerminal(path).catch((e) => toast('error', errorMessage(e)))
+}
+
+export function revealPath(path: string) {
+  void app.revealPath(path)
 }

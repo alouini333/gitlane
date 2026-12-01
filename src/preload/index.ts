@@ -1,6 +1,6 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
 import type { AgentEvent } from '../shared/agent'
-import type { Bridge, RepoChangeEvent } from '../shared/types'
+import type { Bridge, MenuCommand, RepoChangeEvent } from '../shared/types'
 
 const bridge: Bridge = {
   app: (method, args) => ipcRenderer.invoke('app', method, args),
@@ -9,6 +9,11 @@ const bridge: Bridge = {
     const listener = (_e: IpcRendererEvent, event: RepoChangeEvent) => cb(event)
     ipcRenderer.on('repo-changed', listener)
     return () => ipcRenderer.removeListener('repo-changed', listener)
+  },
+  onMenu(cb) {
+    const listener = (_e: IpcRendererEvent, command: MenuCommand) => cb(command)
+    ipcRenderer.on('menu', listener)
+    return () => ipcRenderer.removeListener('menu', listener)
   },
   agent: (method, args) => ipcRenderer.invoke('agent', method, args),
   onAgentEvent(cb) {

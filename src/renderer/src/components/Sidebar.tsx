@@ -1,9 +1,10 @@
 import { useMemo, useState, type ReactNode } from 'react'
-import type { Ref, Stash } from '../../../shared/types'
+import type { Ref, Stash, Worktree } from '../../../shared/types'
 import { checkoutRef } from '../actions'
-import { refMenu, stashMenu } from '../menus'
+import { refMenu, stashMenu, worktreeMenu } from '../menus'
 import { selectSha, showMenu, useStore } from '../store'
-import { cls } from '../util'
+import { cls, shortSha } from '../util'
+import { canOpenWorktree, newWorktreeDialog, openWorktree, worktreeName } from '../worktrees'
 import { Icon } from './Icon'
 import { PrChip, useRefPr } from './PullRequests'
 import { PullRequestList } from './PullRequestList'
@@ -70,6 +71,13 @@ export function Sidebar() {
   const tags = refs.filter((r) => r.type === 'tag')
   const remotes = snap?.remotes ?? []
   const stashes = (snap?.stashes ?? []).filter((s) => !query || s.message.toLowerCase().includes(query))
+  const allWorktrees = snap?.worktrees ?? []
+  const worktrees = allWorktrees.filter((w) => !query || `${worktreeName(w)} ${w.branch ?? ''}`.toLowerCase().includes(query))
+  // Branches checked out in another worktree, which double-clicking opens.
+  const elsewhere = useMemo(
+    () => new Map(allWorktrees.filter((w) => !w.current && !w.prunable && w.branch).map((w) => [w.branch!, w] as const)),
+    [allWorktrees]
+  )
   const selectedSha = selection?.kind === 'commit' ? selection.sha : null
 
   const isOpen = (key: string) => query !== '' || !collapsed.has(key)
@@ -77,7 +85,14 @@ export function Sidebar() {
   const renderTree = (nodes: TreeNode[], depth: number): ReactNode =>
     nodes.map((node) =>
       node.ref ? (
-        <RefItem key={node.key} ref_={node.ref} label={node.label} depth={depth} selected={node.ref.sha === selectedSha} />
+        <RefItem
+          key={node.key}
+          ref_={node.ref}
+          label={node.label}
+          depth={depth}
+          selected={node.ref.sha === selectedSha}
+          worktree={node.ref.type === 'head' ? elsewhere.get(node.ref.short) : undefined}
+        />
       ) : (
         <div key={node.key}>
           <div className="side-item side-folder" style={{ paddingLeft: 10 + depth * 14 }} onClick={() => toggle(node.key)}>
@@ -90,12 +105,17 @@ export function Sidebar() {
       )
     )
 
-  const section = (key: string, title: string, count: number, body: ReactNode) => (
+  const section = (key: string, title: string, count: number, body: ReactNode, actions?: ReactNode) => (
     <div className="side-section">
       <div className="side-header" onClick={() => toggle(key)}>
         <Icon name={isOpen(key) ? 'chevronDown' : 'chevronRight'} size={10} />
         <span>{title}</span>
         <span className="side-count">{count}</span>
+        {actions && (
+          <span className="side-header-actions" onClick={(e) => e.stopPropagation()}>
+            {actions}
+          </span>
+        )}
       </div>
       {isOpen(key) && body}
     </div>
@@ -115,6 +135,16 @@ export function Sidebar() {
       <div className="side-scroll">
         <PullRequestList open={isOpen('section:prs')} onToggle={() => toggle('section:prs')} query={query} />
         {section('section:local', 'LOCAL', locals.length, renderTree(buildTree(locals, (r) => r.short, 'local'), 1))}
+        {(!query || worktrees.length > 0) &&
+          section(
+            'section:worktrees',
+            'WORKTREES',
+            worktrees.length,
+            worktrees.map((w) => <WorktreeItem key={w.path} worktree={w} selected={!!w.head && w.head === selectedSha && !w.current} />),
+            <button className="icon-btn" title="New worktree…" onClick={() => newWorktreeDialog()}>
+              <Icon name="plus" size={12} />
+            </button>
+          )}
         {section(
           'section:remote',
           'REMOTE',
@@ -155,9 +185,11 @@ export function Sidebar() {
   )
 }
 
-function RefItem({ ref_: ref, label, depth, selected }: { ref_: Ref; label: string; depth: number; selected: boolean }) {
+function RefItem(props: { ref_: Ref; label: string; depth: number; selected: boolean; worktree?: Worktree }) {
+  const { ref_: ref, label, depth, selected, worktree } = props
   const pr = useRefPr(ref)
   const icon = ref.type === 'tag' ? 'tag' : ref.type === 'remote' ? 'branch' : ref.current ? 'check' : 'branch'
+  const title = ref.upstream ? `${ref.short} → ${ref.upstream}${ref.gone ? ' (gone)' : ''}` : ref.short
   return (
     <div
       className={cls('side-item', ref.current && 'current', selected && 'selected')}
@@ -165,10 +197,11 @@ function RefItem({ ref_: ref, label, depth, selected }: { ref_: Ref; label: stri
       onClick={() => selectSha(ref.sha)}
       onDoubleClick={() => checkoutRef(ref)}
       onContextMenu={(e) => showMenu(e, refMenu(ref))}
-      title={ref.upstream ? `${ref.short} → ${ref.upstream}${ref.gone ? ' (gone)' : ''}` : ref.short}
+      title={worktree ? `${title}\nChecked out in the worktree “${worktreeName(worktree)}”: double-click to open it` : title}
     >
       <Icon name={icon} size={12} className={cls(ref.current && 'accent')} />
       <span className="side-label">{label}</span>
+      {worktree && <Icon name="worktree" size={12} className="side-worktree" />}
       {ref.gone && <span className="side-gone">gone</span>}
       {pr && <PrChip pr={pr} />}
       {(ref.behind ?? 0) > 0 && <span className="ab down">↓{ref.behind}</span>}
@@ -188,6 +221,30 @@ function StashItem({ stash, selected }: { stash: Stash; selected: boolean }) {
     >
       <Icon name="stashItem" size={12} />
       <span className="side-label">{stash.message.replace(/^(WIP on|On) [^:]+: /, '')}</span>
+    </div>
+  )
+}
+
+function WorktreeItem({ worktree: w, selected }: { worktree: Worktree; selected: boolean }) {
+  const detail = w.bare
+    ? 'bare repository'
+    : w.prunable
+      ? 'folder missing'
+      : (w.branch ?? (w.head ? `detached at ${shortSha(w.head)}` : 'no commits yet'))
+  const hint = w.current ? 'open now' : canOpenWorktree(w) ? 'double-click to open' : ''
+  return (
+    <div
+      className={cls('side-item', w.current && 'current', selected && 'selected', w.prunable && 'side-missing')}
+      style={{ paddingLeft: 24 }}
+      onClick={() => w.head && selectSha(w.head)}
+      onDoubleClick={() => canOpenWorktree(w) && openWorktree(w)}
+      onContextMenu={(e) => showMenu(e, worktreeMenu(w))}
+      title={[w.path, w.main ? 'main worktree' : '', w.locked !== null ? `locked${w.locked ? `: ${w.locked}` : ''}` : '', hint].filter(Boolean).join('\n')}
+    >
+      <Icon name={w.current ? 'check' : 'worktree'} size={12} className={cls(w.current && 'accent')} />
+      <span className="side-label">{worktreeName(w)}</span>
+      {w.locked !== null && <Icon name="lock" size={11} className="side-lock" />}
+      <span className="side-sub">{detail}</span>
     </div>
   )
 }

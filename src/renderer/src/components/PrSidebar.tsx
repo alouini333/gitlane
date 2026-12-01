@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { copy, openUrl } from '../actions'
+import { checkoutPrInWorktree } from '../worktrees'
 import { assignSelf, checkoutPr, headLabel, pickAssignees, pickLabels, pickReviewers, setPrState, toggleDraft } from '../prActions'
 import { useStore } from '../store'
 import { Icon } from './Icon'
@@ -82,6 +83,9 @@ export function PrSidebar() {
         <div className="prs-buttons">
           <button className="btn btn-sm" onClick={() => checkoutPr(pr)}>
             <Icon name="branch" size={12} /> Check out locally
+          </button>
+          <button className="btn btn-sm" onClick={() => checkoutPrInWorktree(pr)} title="Check it out in its own folder, leaving your current branch as it is">
+            <Icon name="worktree" size={12} /> In a worktree
           </button>
           <button className="btn btn-sm" onClick={() => copy(pr.headRef, 'Branch name copied')}>
             Copy branch name

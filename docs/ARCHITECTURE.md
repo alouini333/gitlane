@@ -16,10 +16,11 @@ src/
       repository.ts    every git operation the UI can request (RepoApi)
     github.ts          GitHub REST/GraphQL client: remote detection, auth via gh or env, caching
     pullRequests.ts    PR lists, details, reviews, comments, merging, creating
-    watcher.ts         debounced file watcher for the working tree and git dir (polls for WSL repos)
+    watcher.ts         debounced file watcher for the working tree, its git dir and the shared one of linked worktrees (polls for WSL repos)
     terminal.ts        PTY sessions (node-pty) for the integrated terminal
     wsl.ts             repositories inside WSL: maps \\wsl.localhost paths, runs programs via wsl.exe
     updates.ts         update check against the latest GitHub release
+    menu.ts            application menu: Check for Updates… and the Help links
     ai/
       adapter.ts       provider-neutral interface, SSE reader
       anthropic.ts     Claude via the official Anthropic SDK
@@ -33,6 +34,7 @@ src/
   renderer/            React UI
     src/store.ts       repository state, refresh coalescing, selection and diff sync
     src/actions.ts     user-level git operations with confirmations
+    src/worktrees.ts   creating, opening, removing and pruning worktrees
     src/prActions.ts   pull-request dialogs (create, review, merge, pickers)
     src/agent.ts       agent state, streaming, providers and models
     src/terminal.ts    xterm.js instances and terminal sessions

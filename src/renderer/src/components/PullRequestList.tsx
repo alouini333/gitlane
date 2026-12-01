@@ -2,6 +2,7 @@ import type { MouseEvent } from 'react'
 import type { PrFilter, PrListItem } from '../../../shared/types'
 import { copy, openUrl } from '../actions'
 import { checkoutPr, createPullRequestDialog } from '../prActions'
+import { checkoutPrInWorktree } from '../worktrees'
 import { loadPrList, openPr, setPrListFilter, showMenu, useStore } from '../store'
 import { cls, relativeTime } from '../util'
 import { Icon } from './Icon'
@@ -22,6 +23,7 @@ function itemMenu(e: MouseEvent, pr: PrListItem) {
     { label: 'Files changed', action: () => openPr(pr.number, 'files') },
     { separator: true },
     { label: `Check out ${pr.headRef}`, action: () => checkoutPr(pr) },
+    { label: 'Check out in a new worktree…', action: () => checkoutPrInWorktree(pr) },
     { separator: true },
     { label: 'Open on GitHub', action: () => openUrl(pr.url) },
     { label: 'Copy link', action: () => copy(pr.url, 'Link copied') }

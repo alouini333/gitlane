@@ -1,11 +1,12 @@
 // Context menu definitions for commits, refs, stashes and files.
-import type { Commit, FileChange, Ref, Stash } from '../../shared/types'
+import type { Commit, FileChange, Ref, Stash, Worktree } from '../../shared/types'
 import * as A from './actions'
 import { prForRef } from './github'
 import { canCreatePr, checkoutPr, createPullRequestDialog } from './prActions'
-import { openDiff, openPr, type MenuItem, useStore } from './store'
+import { openDiff, openPr, selectSha, type MenuItem, useStore } from './store'
 import { useSettings } from './settings'
 import { shortSha } from './util'
+import * as W from './worktrees'
 
 const sep: MenuItem = { separator: true }
 const status = () => useStore.getState().snap!.status
@@ -17,6 +18,7 @@ export function commitMenu(commit: Commit): MenuItem[] {
   return [
     { label: `Checkout ${s} (detached)`, action: () => A.checkoutCommit(commit.sha), disabled: isHead },
     { label: 'Create branch here…', action: () => A.createBranchAt(commit.sha) },
+    { label: 'Create worktree here…', action: () => W.worktreeAt(commit.sha, shortSha(commit.sha)) },
     { label: 'Create tag here…', action: () => A.createTag(commit.sha, false) },
     { label: 'Create annotated tag here…', action: () => A.createTag(commit.sha, true) },
     sep,
@@ -45,7 +47,8 @@ function pullRequestItems(ref: Ref): MenuItem[] {
       { label: `Open pull request #${pr.number}`, action: () => openPr(pr.number) },
       { label: `Review files of #${pr.number}`, action: () => openPr(pr.number, 'files') },
       { label: `Open #${pr.number} on GitHub`, action: () => A.openUrl(pr.url) },
-      { label: `Check out #${pr.number}`, action: () => checkoutPr(pr), disabled: ref.current }
+      { label: `Check out #${pr.number}`, action: () => checkoutPr(pr), disabled: ref.current },
+      { label: `Check out #${pr.number} in a new worktree…`, action: () => W.checkoutPrInWorktree(pr), disabled: ref.current }
     ]
   return canCreatePr(ref) ? [sep, { label: 'Create pull request…', action: () => createPullRequestDialog(ref) }] : []
 }
@@ -54,8 +57,12 @@ export function refMenu(ref: Ref): MenuItem[] {
   const current = head()
   if (ref.type === 'head') {
     const upstream = ref.upstream ? useStore.getState().snap?.refs.find((r) => r.type === 'remote' && r.short === ref.upstream) : undefined
+    const elsewhere = W.worktreeWith(ref.short)
     return [
-      { label: `Checkout ${ref.short}`, action: () => A.checkoutRef(ref), disabled: ref.current },
+      elsewhere
+        ? { label: `Open worktree “${W.worktreeName(elsewhere)}”`, action: () => W.openWorktree(elsewhere) }
+        : { label: `Checkout ${ref.short}`, action: () => A.checkoutRef(ref), disabled: ref.current },
+      ...(elsewhere ? [] : [{ label: 'Check out in a new worktree…', action: () => W.checkoutInWorktree(ref), disabled: ref.current }]),
       ...(upstream && upstream.sha !== ref.sha
         ? [{ label: `Reset ${ref.short} to ${upstream.short}`, action: () => A.resetLocalToRemote(upstream), danger: true }]
         : []),
@@ -69,7 +76,7 @@ export function refMenu(ref: Ref): MenuItem[] {
       sep,
       { label: `Create branch from ${ref.short}…`, action: () => A.createBranchAt(ref.short, ref.short) },
       { label: `Rename ${ref.short}…`, action: () => A.renameBranch(ref) },
-      { label: `Delete ${ref.short}`, action: () => A.deleteBranch(ref), danger: true, disabled: ref.current },
+      { label: `Delete ${ref.short}`, action: () => A.deleteBranch(ref), danger: true, disabled: ref.current || !!elsewhere },
       sep,
       { label: 'Copy branch name', action: () => A.copy(ref.short, 'Branch name copied') }
     ]
@@ -81,6 +88,7 @@ export function refMenu(ref: Ref): MenuItem[] {
     const resets = differs && useSettings.getState().remoteDoubleClick === 'reset'
     return [
       { label: resets ? `Check out ${local} (reset to ${ref.short})` : `Check out ${local}`, action: () => A.checkoutRef(ref) },
+      { label: `Check out ${local} in a new worktree…`, action: () => W.checkoutInWorktree(ref), disabled: existing?.current },
       ...(differs && !resets ? [{ label: `Reset ${local} to ${ref.short}`, action: () => A.resetLocalToRemote(ref), danger: true }] : []),
       sep,
       { label: `Merge ${ref.short} into ${current}`, action: () => A.mergeIntoCurrent(ref.short) },
@@ -96,12 +104,39 @@ export function refMenu(ref: Ref): MenuItem[] {
   return [
     { label: `Checkout tag ${ref.short} (detached)`, action: () => A.checkoutRef(ref) },
     { label: `Create branch from ${ref.short}…`, action: () => A.createBranchAt(ref.name, ref.short) },
+    { label: `Create worktree from ${ref.short}…`, action: () => W.worktreeAt(ref.name, ref.short) },
     sep,
     { label: `Push ${ref.short} to remote`, action: () => A.pushTag(ref) },
     { label: `Delete ${ref.short}`, action: () => A.deleteTag(ref), danger: true },
     { label: `Delete ${ref.short} from remote`, action: () => A.deleteRemoteTag(ref), danger: true },
     sep,
     { label: 'Copy tag name', action: () => A.copy(ref.short, 'Tag name copied') }
+  ]
+}
+
+export function worktreeMenu(w: Worktree): MenuItem[] {
+  const name = W.worktreeName(w)
+  return [
+    { label: w.current ? 'Open (this is the one open)' : `Open “${name}”`, action: () => W.openWorktree(w), disabled: !W.canOpenWorktree(w) },
+    ...(w.head ? [{ label: 'Show its commit in the graph', action: () => selectSha(w.head!) }] : []),
+    sep,
+    { label: 'Open in Terminal', action: () => A.openPathInTerminal(w.path), disabled: w.prunable },
+    { label: 'Reveal in Finder', action: () => A.revealPath(w.path), disabled: w.prunable },
+    { label: 'Copy path', action: () => A.copy(w.path, 'Path copied') },
+    sep,
+    w.locked !== null
+      ? { label: 'Unlock', action: () => W.lockWorktree(w, false) }
+      : { label: 'Lock (keep git from pruning or removing it)', action: () => W.lockWorktree(w, true), disabled: w.main },
+    ...(w.prunable
+      ? [{ label: 'Forget missing worktrees (prune)', action: W.pruneWorktrees }]
+      : [
+          {
+            label: w.locked !== null ? 'Remove… (unlock it first)' : 'Remove…',
+            action: () => W.removeWorktree(w),
+            danger: true,
+            disabled: w.main || w.bare || w.locked !== null
+          }
+        ])
   ]
 }
 

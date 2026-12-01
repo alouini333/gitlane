@@ -54,6 +54,18 @@ const ICONS: Record<string, ReactNode> = {
     </>
   ),
   folder: <path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z" />,
+  worktree: (
+    <>
+      <path d="M1.5 3.5h4.5l1.5 1.5h7v8h-13z" />
+      <path d="M6 7.5v3.5M6 9.5h2a2 2 0 0 0 2-2" />
+    </>
+  ),
+  lock: (
+    <>
+      <path d="M3.5 7.5h9v6h-9z" />
+      <path d="M5.5 7.5V5.5a2.5 2.5 0 0 1 5 0v2" />
+    </>
+  ),
   close: (
     <>
       <path d="m4 4 8 8" />

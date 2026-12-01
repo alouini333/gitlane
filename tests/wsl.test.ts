@@ -15,6 +15,7 @@ import {
   decodeWslText,
   explainWslFailure,
   parseWslPath,
+  toLinuxPath,
   toWindowsPath,
   withWslEnv,
   wslInvocation,
@@ -66,6 +67,15 @@ describe('WSL paths', () => {
     expect(toWindowsPath(loc, '/mnt/c/Users/ada/repo')).toBe('C:\\Users\\ada\\repo')
     expect(toWindowsPath(loc, '/mnt/d')).toBe('D:\\')
     expect(toWindowsPath(loc, 'relative/path')).toBe('relative/path')
+  })
+
+  it('maps Windows paths to what the distribution sees, for git arguments', () => {
+    const loc = parseWslPath('\\\\wsl.localhost\\Ubuntu\\home\\ada\\project')!
+    expect(toLinuxPath(loc, '\\\\wsl.localhost\\Ubuntu\\home\\ada\\project-worktrees\\fix')).toBe('/home/ada/project-worktrees/fix')
+    expect(toLinuxPath(loc, '//wsl$/ubuntu/home/ada/x')).toBe('/home/ada/x')
+    expect(toLinuxPath(loc, 'C:\\Users\\ada\\wt')).toBe('/mnt/c/Users/ada/wt')
+    expect(toLinuxPath(loc, '/home/ada/typed')).toBe('/home/ada/typed')
+    expect(() => toLinuxPath(loc, '\\\\wsl.localhost\\Debian\\home\\ada')).toThrow(/another WSL distribution/)
   })
 
   it('builds wsl.exe command lines and forwards only the listed variables', () => {
@@ -180,7 +190,7 @@ describe.runIf(realWindows && process.env.GITLANE_TEST_WSL === '1')('repositorie
       decodeWslText(execFileSync('wsl.exe', ['--list', '--quiet'])).split(/\r?\n/).map((s) => s.trim()).filter(Boolean)[0]
     wsl(
       distro,
-      'rm -rf /tmp/gitlane-wsl && mkdir -p /tmp/gitlane-wsl && cd /tmp/gitlane-wsl && git init -q -b main && ' +
+      'rm -rf /tmp/gitlane-wsl /tmp/gitlane-wsl-worktrees && mkdir -p /tmp/gitlane-wsl && cd /tmp/gitlane-wsl && git init -q -b main && ' +
         'git config user.name Test && git config user.email test@example.com && git config commit.gpgsign false && ' +
         'printf "one\\n" > a.txt && git add . && git commit -qm first'
     )
@@ -199,6 +209,22 @@ describe.runIf(realWindows && process.env.GITLANE_TEST_WSL === '1')('repositorie
     await repo.commit('second', false)
     expect((await repo.snapshot(10)).commits.map((c) => c.subject)).toEqual(['second', 'first'])
     expect(wsl(distro, 'cd /tmp/gitlane-wsl && git log -1 --format=%s').trim()).toBe('second')
+  }, 120_000)
+
+  it('creates and lists worktrees with Windows paths', async () => {
+    const repo = new Repository(unc)
+    const linked = `${unc}-worktrees\\feature`
+    await repo.addWorktree(linked, { kind: 'new', branch: 'feature/wsl', startPoint: 'main' })
+    expect(wsl(distro, 'cd /tmp/gitlane-wsl-worktrees/feature && git branch --show-current').trim()).toBe('feature/wsl')
+    const list = (await repo.snapshot(10)).worktrees
+    expect(list.map((w) => [w.path, w.branch, w.current])).toEqual([
+      [unc, 'main', true],
+      [linked, 'feature/wsl', false]
+    ])
+    expect(await resolveRepoRoot(linked)).toBe(linked)
+    expect((await new Repository(linked).snapshot(10)).worktrees.find((w) => w.current)?.branch).toBe('feature/wsl')
+    await repo.removeWorktree(linked, false)
+    expect((await repo.snapshot(10)).worktrees).toHaveLength(1)
   }, 120_000)
 
   it('notices commits made inside WSL', async () => {
