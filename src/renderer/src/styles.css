@@ -477,6 +477,28 @@ body.resizing .splitter {
   font-size: 10px;
   color: var(--red);
 }
+.side-sub {
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 55%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 11px;
+  color: var(--dim);
+}
+.side-missing .side-label,
+.side-missing .side-sub {
+  color: var(--faint);
+  text-decoration: line-through;
+}
+.side-worktree,
+.side-lock {
+  flex: none;
+  color: var(--dim);
+}
+.side-count + .side-header-actions {
+  margin-left: 4px;
+}
 .ab {
   font-size: 10.5px;
   font-variant-numeric: tabular-nums;

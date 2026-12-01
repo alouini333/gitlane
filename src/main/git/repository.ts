@@ -31,7 +31,9 @@ import type {
   RepoOperation,
   RepoSnapshot,
   ResetMode,
-  Status
+  Status,
+  Worktree,
+  WorktreeTarget
 } from '../../shared/types'
 import {
   DETAILS_FORMAT,
@@ -44,9 +46,11 @@ import {
   parseNameStatus,
   parseRefs,
   parseStashes,
-  parseStatus
+  parseStatus,
+  parseWorktrees
 } from './parsers'
 import { runGit, runGitForPath, type RunOptions } from './runner'
+import { parseWslPath, toLinuxPath, toWindowsPath } from '../wsl'
 import * as github from '../github'
 import * as prs from '../pullRequests'
 
@@ -108,14 +112,21 @@ export class Repository implements RepoApi {
   // ---------------------------------------------------------------- reading
 
   async snapshot(limit: number): Promise<RepoSnapshot> {
-    const [commits, refs, stashes, remotes, status] = await Promise.all([
+    const [commits, refs, stashes, remotes, status, worktrees] = await Promise.all([
       this.#log(limit),
       this.#git(['for-each-ref', `--format=${REF_FORMAT}`, 'refs/heads', 'refs/remotes', 'refs/tags']).then(parseRefs),
       this.#git(['stash', 'list', `--format=${STASH_FORMAT}`]).then(parseStashes),
       this.#git(['remote']).then((out) => out.split('\n').filter(Boolean)),
-      this.status()
+      this.status(),
+      this.#worktrees()
     ])
-    return { commits, refs, stashes, remotes, status }
+    return { commits, refs, stashes, remotes, status, worktrees }
+  }
+
+  async #worktrees(): Promise<Worktree[]> {
+    const wsl = parseWslPath(this.path)
+    const out = await this.#git(['worktree', 'list', '--porcelain'])
+    return parseWorktrees(out, this.path, wsl ? (p) => toWindowsPath(wsl, p) : undefined)
   }
 
   async #log(limit: number) {
@@ -595,11 +606,81 @@ export class Repository implements RepoApi {
   }
 
   /** Check out a PR's branch: tracking branch for same-repo/known-fork PRs, otherwise pr/<number>. */
+  // ---------------------------------------------------------------- worktrees
+
+  /** A path as git sees it: Linux paths for repositories inside WSL. */
+  #gitPath(path: string): string {
+    const wsl = parseWslPath(this.path)
+    return wsl ? toLinuxPath(wsl, path) : path
+  }
+
+  async addWorktree(path: string, target: WorktreeTarget): Promise<string> {
+    const dest = this.#gitPath(path)
+    switch (target.kind) {
+      case 'branch':
+        await this.#git(['worktree', 'add', dest, target.branch])
+        break
+      case 'new':
+        await this.#git(['worktree', 'add', ...(target.track ? ['--track'] : []), '-b', target.branch, dest, target.startPoint])
+        break
+      case 'detach':
+        await this.#git(['worktree', 'add', '--detach', dest, target.rev])
+        break
+    }
+    return path
+  }
+
+  async removeWorktree(path: string, force: boolean): Promise<void> {
+    await this.#git(['worktree', 'remove', ...(force ? ['--force'] : []), this.#gitPath(path)])
+  }
+
+  async lockWorktree(path: string, locked: boolean): Promise<void> {
+    await this.#git(['worktree', locked ? 'lock' : 'unlock', this.#gitPath(path)])
+  }
+
+  async pruneWorktrees(): Promise<void> {
+    await this.#git(['worktree', 'prune'])
+  }
+
+  async checkoutPullRequestInWorktree(
+    number: number,
+    headRef: string,
+    headRepo: string | null,
+    path: string
+  ): Promise<{ path: string; branch: string; existing: boolean }> {
+    const { branch, startPoint, track } = await this.#fetchPr(number, headRef, headRepo)
+    const existing = (await this.#worktrees()).find((w) => w.branch === branch && !w.prunable)
+    if (existing) return { path: existing.path, branch, existing: true }
+    if (await this.#branchExists(branch)) {
+      await this.addWorktree(path, { kind: 'branch', branch })
+      // Bring the branch up to date in its new worktree, like a checkout of the pull request does.
+      await runGit(path, ['merge', '--ff-only', '-q', startPoint]).catch(() => undefined)
+    } else {
+      await this.addWorktree(path, { kind: 'new', branch, startPoint, track })
+    }
+    return { path, branch, existing: false }
+  }
+
   checkoutPullRequest(number: number, headRef: string, headRepo: string | null, policy: DirtyPolicy = 'carry'): Promise<SwitchResult> {
     return this.#switching(`#${number}`, policy, () => this.#checkoutPr(number, headRef, headRepo))
   }
 
   async #checkoutPr(number: number, headRef: string, headRepo: string | null): Promise<string> {
+    const { branch, startPoint, track } = await this.#fetchPr(number, headRef, headRepo)
+    if (await this.#branchExists(branch)) {
+      await this.#git(['checkout', '-q', branch, '--'])
+      await this.#git(['merge', '--ff-only', '-q', startPoint]).catch(() => undefined)
+    } else {
+      await this.#git(['checkout', '-q', '-b', branch, ...(track ? ['--track'] : []), startPoint, '--'])
+    }
+    return branch
+  }
+
+  /**
+   * Fetch a pull request's head. Branches of a remote we know are fetched into its remote-tracking
+   * branch and checked out under their own name; others (forks) as pr/<number>, from the base repository.
+   */
+  async #fetchPr(number: number, headRef: string, headRepo: string | null): Promise<{ branch: string; startPoint: string; track: boolean }> {
     const info = await github.getGitHubInfo(this.path)
     if (!info) throw new Error('This repository has no GitHub remote.')
     const remoteFor = (repo: string) => Object.keys(info.remotes).find((r) => info.remotes[r].toLowerCase() === repo.toLowerCase())
@@ -607,26 +688,14 @@ export class Repository implements RepoApi {
 
     if (headRemote) {
       await this.#git(['fetch', headRemote, `+refs/heads/${headRef}:refs/remotes/${headRemote}/${headRef}`])
-      if (await this.#branchExists(headRef)) {
-        await this.#git(['checkout', '-q', headRef, '--'])
-        await this.#git(['merge', '--ff-only', '-q', `${headRemote}/${headRef}`]).catch(() => undefined)
-      } else {
-        await this.#git(['checkout', '-q', '-b', headRef, '--track', `${headRemote}/${headRef}`, '--'])
-      }
-      return headRef
+      return { branch: headRef, startPoint: `${headRemote}/${headRef}`, track: true }
     }
-
     const baseRemote = remoteFor(info.repo)
     if (!baseRemote) throw new Error(`No remote points at ${info.repo}.`)
-    const branch = `pr/${number}`
     await this.#git(['fetch', baseRemote, `refs/pull/${number}/head`])
-    if (await this.#branchExists(branch)) {
-      await this.#git(['checkout', '-q', branch, '--'])
-      await this.#git(['merge', '--ff-only', '-q', 'FETCH_HEAD']).catch(() => undefined)
-    } else {
-      await this.#git(['checkout', '-q', '-b', branch, 'FETCH_HEAD', '--'])
-    }
-    return branch
+    // FETCH_HEAD is per worktree, so resolve it before another worktree is involved.
+    const sha = (await this.#git(['rev-parse', 'FETCH_HEAD'])).trim()
+    return { branch: `pr/${number}`, startPoint: sha, track: false }
   }
 }
 

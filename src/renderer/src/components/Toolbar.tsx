@@ -6,6 +6,7 @@ import { toggleTerminal, useTerminal } from '../terminal'
 import { setTab, useAgent } from '../agent'
 import { closeRepo, openRepo, refresh, showMenu, useStore, type MenuItem } from '../store'
 import { cls, repoName } from '../util'
+import { canOpenWorktree, newWorktreeDialog, openWorktree, worktreeName } from '../worktrees'
 import { Icon } from './Icon'
 import { UpdateNotice } from './Updates'
 
@@ -41,6 +42,9 @@ export function Toolbar() {
   const recent = useStore((s) => s.recent)
   const status = useStore((s) => s.snap?.status)
   const stashCount = useStore((s) => s.snap?.stashes.length ?? 0)
+  const worktrees = useStore((s) => s.snap?.worktrees)
+  const mainWorktree = worktrees?.find((w) => w.main)
+  const inLinkedWorktree = !!worktrees?.some((w) => w.current && !w.main)
   const busy = useStore((s) => s.busy)
   const hasGitHub = useStore((s) => !!s.github?.info)
   const terminalOpen = useTerminal((s) => s.open)
@@ -48,9 +52,13 @@ export function Toolbar() {
 
   const repoMenu = (e: MouseEvent) => {
     const rect = (e.currentTarget as HTMLElement).getBoundingClientRect()
+    const others = (worktrees ?? []).filter(canOpenWorktree)
     const items: MenuItem[] = [
+      ...others.map((w) => ({ label: `Worktree “${worktreeName(w)}”${w.branch ? ` (${w.branch})` : ''}`, action: () => openWorktree(w) })),
+      { label: 'New worktree…', action: () => newWorktreeDialog() },
+      { separator: true },
       ...recent
-        .filter((p) => p !== repoPath)
+        .filter((p) => p !== repoPath && !others.some((w) => w.path === p))
         .slice(0, 10)
         .map((p) => ({ label: repoName(p), action: () => openRepo(p) })),
       { separator: true },
@@ -81,7 +89,7 @@ export function Toolbar() {
     <header className="toolbar">
       <div className="toolbar-left">
         <button className="repo-switch" onClick={repoMenu} title={repoPath}>
-          <span className="repo-switch-label">repository</span>
+          <span className="repo-switch-label">{inLinkedWorktree && mainWorktree ? `worktree of ${worktreeName(mainWorktree)}` : 'repository'}</span>
           <span className="repo-switch-name">
             {repoName(repoPath)} <Icon name="chevronDown" size={11} />
           </span>

@@ -42,6 +42,10 @@ Gitlane is a desktop Git client built around a clear, colorful commit graph, pai
 - Merge, rebase, cherry-pick, revert, reset (soft, mixed, hard), tags and stashes from right-click menus.
 - Guided conflict handling: continue, skip or abort, take ours or theirs, with the merge message prefilled.
 
+**Worktrees**
+- Work on several branches at once, each in its own folder. Create a worktree from the sidebar's *Worktrees* section, or from any branch, commit, tag or pull request, then double-click to switch between them.
+- Double-clicking a branch that's checked out in another worktree opens that worktree. Lock, remove and prune them from the right-click menu.
+
 **GitHub pull requests, without leaving the app**
 - A sidebar of PRs filtered by *Review requests*, *Assigned to me*, *Created by me*, *Involves me* or *All*, with review and CI status.
 - A full PR page: conversation, commits, checks and files changed.

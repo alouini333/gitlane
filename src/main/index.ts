@@ -55,12 +55,20 @@ async function activateRepo(sender: WebContents, path: string): Promise<string> 
   await rememberRepo(root)
 
   watchers.get(sender.id)?.dispose()
-  const gitDir = await runGitForPath(root, ['rev-parse', '--absolute-git-dir'])
-  const watcher = new RepoWatcher(root, gitDir, (kind) => {
-    if (sender.isDestroyed()) return
-    const event: RepoChangeEvent = { path: root, kind }
-    sender.send('repo-changed', event)
-  })
+  const [gitDir, commonDir] = await Promise.all([
+    runGitForPath(root, ['rev-parse', '--absolute-git-dir']),
+    runGitForPath(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])
+  ])
+  const watcher = new RepoWatcher(
+    root,
+    gitDir,
+    (kind) => {
+      if (sender.isDestroyed()) return
+      const event: RepoChangeEvent = { path: root, kind }
+      sender.send('repo-changed', event)
+    },
+    commonDir
+  )
   watcher.start()
   watchers.set(sender.id, watcher)
   sender.once('destroyed', () => {

@@ -9,7 +9,8 @@ import type {
   FileStatus,
   Ref,
   Stash,
-  Status
+  Status,
+  Worktree
 } from '../../shared/types'
 
 const FS = '\x1f'
@@ -260,4 +261,40 @@ export function parseDiff(out: string): FileDiff {
     if (parsed) hunk.lines.push(parsed)
   }
   return diff
+}
+
+/** Compare paths the way the file system would: ignoring slash direction, trailing slashes and, on Windows, case. */
+export function samePath(a: string, b: string): boolean {
+  const norm = (p: string) => {
+    const s = p.replace(/\\/g, '/').replace(/(.)\/+$/, '$1')
+    return /^([a-z]:|\/\/)/i.test(s) ? s.toLowerCase() : s
+  }
+  return norm(a) === norm(b)
+}
+
+/** Parse `git worktree list --porcelain`. The first entry is the main working tree. */
+export function parseWorktrees(out: string, currentPath: string, mapPath: (p: string) => string = (p) => p): Worktree[] {
+  const worktrees: Worktree[] = []
+  for (const block of out.split(/\n\s*\n/)) {
+    const lines = block.split('\n').filter(Boolean)
+    const first = lines[0]
+    if (!first?.startsWith('worktree ')) continue
+    const path = mapPath(first.slice('worktree '.length))
+    const field = (name: string) => {
+      const line = lines.find((l) => l === name || l.startsWith(name + ' '))
+      return line === undefined ? null : line.slice(name.length + 1)
+    }
+    const branch = field('branch')
+    worktrees.push({
+      path,
+      branch: branch ? branch.replace(/^refs\/heads\//, '') : null,
+      head: field('HEAD'),
+      main: worktrees.length === 0,
+      current: samePath(path, currentPath),
+      bare: field('bare') !== null,
+      locked: field('locked'),
+      prunable: field('prunable') !== null
+    })
+  }
+  return worktrees
 }

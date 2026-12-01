@@ -9,10 +9,12 @@ All notable changes to Gitlane are documented here. The format follows [Keep a C
 - **Repositories inside WSL** on Windows: open a repository under `\\wsl.localhost\<distro>\…` and git, the integrated terminal and the coding agent's commands run inside that Linux distribution, with its git config, credentials and SSH keys.
 - **Update check:** when a newer release is out, an "Update available" button shows its notes and downloads the installer for your system. Check by hand or turn it off in *Preferences → Updates*.
 - **"Viewed" checkboxes** in a pull request's *Files changed* tab, like on github.com. Ticking one folds the file away. The state is saved on GitHub, so it's still there next time, in Gitlane or in the browser. A file that changed since you viewed it is marked "Changed since last view".
+- **Worktrees:** a *Worktrees* section in the sidebar lists them. Create one for a new or existing branch, a remote branch, a commit, a tag or a pull request. Double-click one to switch to it; a branch checked out in another worktree opens that worktree. Lock, unlock, remove and prune from the right-click menu.
 
 ### Fixed
 
 - Windows: git and agent commands now run with their console windows hidden.
+- Commits, fetches and new branches made in another worktree now show up while a linked worktree is open.
 - Linux: the .deb also depends on `libgbm1` and `libasound2`, so it installs and starts on minimal systems such as a fresh WSL distribution.
 
 ## [0.1.1] - 2026-11-25

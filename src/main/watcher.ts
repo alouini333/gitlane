@@ -8,11 +8,13 @@ type Kind = 'status' | 'all'
 // Windows gets no change notifications from inside WSL (\\wsl.localhost\…), so for those repositories
 // we poll the files that change when HEAD, refs, the index or an operation in progress change.
 // Working-tree edits show up when the window regains focus.
-const POLLED_GIT_PATHS = ['HEAD', 'index', 'packed-refs', 'logs/HEAD', 'FETCH_HEAD', 'refs/heads', 'refs/remotes', 'refs/tags', 'refs/stash', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']
+// Each worktree has its own HEAD, index and operation files; refs are shared by all of them.
+const POLLED_WORKTREE_PATHS = ['HEAD', 'index', 'logs/HEAD', 'MERGE_HEAD', 'CHERRY_PICK_HEAD', 'REVERT_HEAD', 'rebase-merge', 'rebase-apply']
+const POLLED_SHARED_PATHS = ['packed-refs', 'FETCH_HEAD', 'refs/heads', 'refs/remotes', 'refs/tags', 'refs/stash', 'worktrees']
 const POLL_MS = 2000
 
-// Files inside .git whose changes don't affect what we display.
-const IGNORED_GIT_PATHS = /^(objects|logs|hooks|lfs|fsmonitor--daemon)(\/|$)|\.lock$|^FETCH_HEAD$|^gc\.pid$/
+// Files inside .git (or a linked worktree's folder under .git/worktrees) whose changes don't affect what we display.
+const IGNORED_GIT_PATHS = /^(worktrees\/[^/]+\/)?(objects|logs|hooks|lfs|fsmonitor--daemon|FETCH_HEAD)(\/|$)|\.lock$|^gc\.pid$/
 
 /**
  * Watches a working tree and its git directory and reports debounced changes:
@@ -24,14 +26,20 @@ export class RepoWatcher {
   #timer: NodeJS.Timeout | null = null
   #pending: Kind | null = null
 
+  /**
+   * `gitDir` is the worktree's own git folder; `commonDir` holds what all worktrees share (refs, objects).
+   * They're the same folder except in a linked worktree, where gitDir is commonDir/worktrees/<name>.
+   */
   constructor(
     private readonly root: string,
     private readonly gitDir: string,
-    private readonly onChange: (kind: Kind) => void
+    private readonly onChange: (kind: Kind) => void,
+    private readonly commonDir: string = gitDir
   ) {}
 
   start(): void {
-    const gitInsideRoot = !relative(this.root, this.gitDir).startsWith('..')
+    const inside = (dir: string, parent: string) => !relative(parent, dir).startsWith('..')
+    const gitInsideRoot = inside(this.gitDir, this.root)
     this.#watch(this.root, (file) => {
       const normalized = file.split(sep).join('/')
       if (normalized === '.git' || normalized.startsWith('.git/')) {
@@ -40,7 +48,9 @@ export class RepoWatcher {
       }
       this.#schedule('status')
     })
-    if (!gitInsideRoot) this.#watch(this.gitDir, (file) => this.#onGitPath(file.split(sep).join('/')))
+    // A linked worktree's git folder sits inside the shared one, so watching that covers both.
+    const gitRoot = inside(this.gitDir, this.commonDir) ? this.commonDir : this.gitDir
+    if (!inside(gitRoot, this.root)) this.#watch(gitRoot, (file) => this.#onGitPath(file.split(sep).join('/')))
     if (parseWslPath(this.root)) this.#startPolling()
   }
 
@@ -55,9 +65,10 @@ export class RepoWatcher {
   #startPolling() {
     let last: string | null = null
     const tick = async () => {
+      const paths = [...POLLED_WORKTREE_PATHS.map((p) => join(this.gitDir, p)), ...POLLED_SHARED_PATHS.map((p) => join(this.commonDir, p))]
       const stamps = await Promise.all(
-        POLLED_GIT_PATHS.map((p) =>
-          stat(join(this.gitDir, p)).then(
+        paths.map((p) =>
+          stat(p).then(
             (s) => `${s.mtimeMs}:${s.size}`,
             () => '-'
           )
