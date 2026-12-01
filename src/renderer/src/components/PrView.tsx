@@ -14,7 +14,7 @@ import {
   setPrState,
   toggleDraft
 } from '../prActions'
-import { closePr, loadPrDetail, loadPrFiles, prRun, selectSha, setPrTab, showMenu, useStore, type PrTab } from '../store'
+import { closePr, loadPrDetail, loadPrFiles, prRun, selectSha, setPrFileViewed, setPrTab, showMenu, useStore, type PrTab } from '../store'
 import { cls, formatDate, plural, relativeTime } from '../util'
 import { Icon } from './Icon'
 import { GhAvatar, Markdown, MarkdownEditor } from './Markdown'
@@ -564,7 +564,9 @@ const anchorOf = (l: DiffLine): { side: DiffSide; line: number } | null =>
 
 function FileCard({ file, pr, threads }: { file: PrFile; pr: PrDetail; threads: PrReviewThread[] }) {
   const lineCount = file.diff?.hunks.reduce((n, h) => n + h.lines.length, 0) ?? 0
-  const [open, setOpen] = useState(lineCount <= 800)
+  const viewed = file.viewed === 'viewed'
+  const [open, setOpen] = useState(!viewed && lineCount <= 800)
+  const card = useRef<HTMLDivElement>(null)
   const [composer, setComposer] = useState<Composer | null>(null)
   const [text, setText] = useState('')
 
@@ -625,8 +627,22 @@ function FileCard({ file, pr, threads }: { file: PrFile; pr: PrDetail; threads: 
   const renderThreads = (keys: string[]) =>
     keys.flatMap((k) => anchored.get(k) ?? []).map((t) => <ThreadCard key={t.id} thread={t} pr={pr} />)
 
+  // Like github.com: a viewed file folds away, and if you were reading inside it, its header moves
+  // back to the top so the next file follows. Unticking unfolds it again.
+  const toggleViewed = (checked: boolean) => {
+    void setPrFileViewed(prRef(pr), file.path, checked)
+    if (checked) {
+      const scroller = card.current?.closest('.pr-scroll')
+      if (card.current && scroller) {
+        const top = card.current.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+        if (top < 0) scroller.scrollTop += top
+      }
+    }
+    setOpen(!checked)
+  }
+
   return (
-    <div className="file-card">
+    <div className={cls('file-card', viewed && 'viewed')} ref={card}>
       <div className="file-card-head" onClick={() => setOpen((v) => !v)}>
         <Icon name={open ? 'chevronDown' : 'chevronRight'} size={10} />
         <span className={cls('file-status', `fs-${file.status}`)}>{file.status}</span>
@@ -642,6 +658,17 @@ function FileCard({ file, pr, threads }: { file: PrFile; pr: PrDetail; threads: 
         <span className="spacer" />
         <span className="adds">+{file.additions}</span>
         <span className="dels">−{file.deletions}</span>
+        {file.viewed === 'dismissed' && (
+          <span className="file-changed" title="You marked this file as viewed, and it has changed since">
+            Changed since last view
+          </span>
+        )}
+        {file.viewed !== null && (
+          <label className={cls('file-viewed', viewed && 'on')} title="Marked files stay marked on GitHub" onClick={(e) => e.stopPropagation()}>
+            <input type="checkbox" checked={viewed} onChange={(e) => toggleViewed(e.target.checked)} />
+            Viewed
+          </label>
+        )}
       </div>
       {open && (
         <div className="file-card-body">
@@ -748,13 +775,23 @@ function Files({ pr }: { pr: PrDetail }) {
   if (!files?.data) {
     return <div className="empty-state">{files?.error ?? 'Loading files…'}</div>
   }
+  const tracked = files.data.filter((f) => f.viewed !== null)
+  const viewedCount = tracked.filter((f) => f.viewed === 'viewed').length
   return (
     <div className="pr-files">
       <PendingReviewBanner pr={pr} />
       <div className="files-summary muted">
         {plural(files.data.length, 'file')} changed · <span className="adds">+{pr.additions}</span> <span className="dels">−{pr.deletions}</span>
         <span className="spacer" />
-        Click + next to a line to comment · Shift-click for a range
+        <span className="files-hint">Click + next to a line to comment · Shift-click for a range</span>
+        {tracked.length > 0 && (
+          <span className="files-viewed" title="Tick “Viewed” on a file to fold it away. It stays ticked on GitHub until the file changes again.">
+            <span className="viewed-bar">
+              <span style={{ width: `${(viewedCount / tracked.length) * 100}%` }} />
+            </span>
+            {viewedCount} / {tracked.length} viewed
+          </span>
+        )}
       </div>
       {files.data.map((f) => (
         <FileCard key={f.path} file={f} pr={pr} threads={byPath.get(f.path) ?? []} />

@@ -8,6 +8,8 @@ import type {
   PrFilter,
   PrListResult,
   PrListState,
+  PrRef,
+  PrViewedState,
   PullRequest,
   RepoApi,
   RepoSnapshot
@@ -579,16 +581,50 @@ export async function loadPrDetail(number: number): Promise<void> {
   }
 }
 
+/** "Viewed" checkboxes ticked but not yet saved on GitHub, by `${repo}#${pr}:${file}`, so a reload doesn't undo them. */
+const viewedInFlight = new Map<string, PrViewedState>()
+
+const withViewed = (files: PrFile[], file: string, state: PrViewedState) =>
+  files.map((f) => (f.path === file && f.viewed !== null ? { ...f, viewed: state } : f))
+
 export async function loadPrFiles(number: number): Promise<void> {
   const path = get().repoPath
   if (!path) return
   set((s) => ({ prFiles: { ...s.prFiles, [number]: { loading: true, data: s.prFiles[number]?.data ?? null, error: null } } }))
   try {
-    const data = await repoApi(path).pullRequestFiles(number)
+    let data = await repoApi(path).pullRequestFiles(number)
+    const prefix = `${path}#${number}:`
+    for (const [key, state] of viewedInFlight) if (key.startsWith(prefix)) data = withViewed(data, key.slice(prefix.length), state)
     if (get().repoPath === path) set((s) => ({ prFiles: { ...s.prFiles, [number]: { loading: false, data, error: null } } }))
   } catch (e) {
     if (get().repoPath === path)
       set((s) => ({ prFiles: { ...s.prFiles, [number]: { loading: false, data: s.prFiles[number]?.data ?? null, error: errorMessage(e) } } }))
+  }
+}
+
+/** Tick or untick a file's "Viewed" checkbox. Shown at once, saved on GitHub, and put back if that fails. */
+export async function setPrFileViewed(pr: PrRef, file: string, viewed: boolean): Promise<void> {
+  const path = get().repoPath
+  if (!path) return
+  const key = `${path}#${pr.number}:${file}`
+  const before = get().prFiles[pr.number]?.data?.find((f) => f.path === file)?.viewed ?? 'unviewed'
+  const apply = (state: PrViewedState) =>
+    set((s) => {
+      const entry = s.prFiles[pr.number]
+      return entry?.data ? { prFiles: { ...s.prFiles, [pr.number]: { ...entry, data: withViewed(entry.data, file, state) } } } : {}
+    })
+  const state: PrViewedState = viewed ? 'viewed' : 'unviewed'
+  viewedInFlight.set(key, state)
+  apply(state)
+  try {
+    await repoApi(path).prSetFileViewed(pr, file, viewed)
+  } catch (e) {
+    if (viewedInFlight.get(key) === state && get().repoPath === path) {
+      apply(before)
+      toast('error', `Couldn’t mark ${file} as ${viewed ? 'viewed' : 'not viewed'}: ${errorMessage(e)}`)
+    }
+  } finally {
+    if (viewedInFlight.get(key) === state) viewedInFlight.delete(key)
   }
 }
 

@@ -19,6 +19,7 @@ import type {
   PrReviewThread,
   PrReviewer,
   PrTimelineItem,
+  PrViewedState,
   ReviewDecision,
   ReviewEvent,
   ReviewState
@@ -569,22 +570,71 @@ interface RawFile {
   patch?: string
 }
 
-export function mapFile(f: RawFile): PrFile {
+export function mapFile(f: RawFile, viewed: PrViewedState | null = null): PrFile {
   const from = f.previous_filename ?? f.filename
   const diff = f.patch ? parseDiff(`diff --git a/${from} b/${f.filename}\n--- a/${from}\n+++ b/${f.filename}\n${f.patch}\n`) : null
-  return { path: f.filename, previousPath: f.previous_filename, status: f.status, additions: f.additions, deletions: f.deletions, diff }
+  return { path: f.filename, previousPath: f.previous_filename, status: f.status, additions: f.additions, deletions: f.deletions, diff, viewed }
+}
+
+const VIEWED_QUERY = `query($owner: String!, $name: String!, $number: Int!, $after: String) {
+  repository(owner: $owner, name: $name) {
+    pullRequest(number: $number) {
+      files(first: 100, after: $after) { pageInfo { hasNextPage endCursor } nodes { path viewerViewedState } }
+    }
+  }
+}`
+
+interface RawViewedPage {
+  repository: {
+    pullRequest: { files: { pageInfo: { hasNextPage: boolean; endCursor: string | null }; nodes: { path: string; viewerViewedState: string }[] } | null }
+  }
+}
+
+/**
+ * Which files you marked as viewed. Patches only come from the REST API and viewed states only from
+ * GraphQL, so this is a second request. Null when GitHub can't tell (an older GitHub Enterprise, for example).
+ */
+async function viewedStates(info: GitHubInfo, number: number): Promise<Map<string, PrViewedState> | null> {
+  const [owner, name] = info.repo.split('/')
+  const states = new Map<string, PrViewedState>()
+  try {
+    let after: string | null = null
+    for (let page = 0; page < 10; page++) {
+      const data: RawViewedPage = await graphql<RawViewedPage>(info.host, VIEWED_QUERY, { owner, name, number, after })
+      const files = data.repository.pullRequest.files
+      if (!files) break
+      for (const f of files.nodes) states.set(f.path, f.viewerViewedState === 'VIEWED' ? 'viewed' : f.viewerViewedState === 'DISMISSED' ? 'dismissed' : 'unviewed')
+      if (!files.pageInfo.hasNextPage) break
+      after = files.pageInfo.endCursor
+    }
+  } catch {
+    return null
+  }
+  return states
 }
 
 export async function pullRequestFiles(path: string, number: number): Promise<PrFile[]> {
   const info = await requireInfo(path)
-  const files: PrFile[] = []
+  const viewed = viewedStates(info, number)
+  const raw: RawFile[] = []
   for (let page = 1; page <= 10; page++) {
     const batch = await request<RawFile[]>(info.host, `/repos/${repoPath(info.repo)}/pulls/${number}/files?per_page=100&page=${page}`)
-    files.push(...batch.map(mapFile))
+    raw.push(...batch)
     if (batch.length < 100) break
   }
-  return files
+  const states = await viewed
+  return raw.map((f) => mapFile(f, states ? (states.get(f.filename) ?? 'unviewed') : null))
 }
+
+/** The "Viewed" checkbox of github.com's Files changed tab. GitHub clears it when the file changes again. */
+export const setFileViewed = (path: string, pr: PrRef, file: string, viewed: boolean) =>
+  mutate(
+    path,
+    viewed
+      ? 'mutation($id: ID!, $path: String!) { markFileAsViewed(input: { pullRequestId: $id, path: $path }) { clientMutationId } }'
+      : 'mutation($id: ID!, $path: String!) { unmarkFileAsViewed(input: { pullRequestId: $id, path: $path }) { clientMutationId } }',
+    { id: pr.id, path: file }
+  )
 
 // ------------------------------------------------------------------ pickers & markdown
 

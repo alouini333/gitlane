@@ -289,6 +289,63 @@ describe('mutations (mocked GitHub)', () => {
     })
   })
 
+  it('reads which files you viewed, across pages', async () => {
+    const file = (filename: string) => ({ filename, status: 'modified', additions: 1, deletions: 1, patch: '@@ -1 +1 @@\n-a\n+b' })
+    const page = (nodes: [string, string][], next: string | null) =>
+      ok({
+        data: {
+          repository: {
+            pullRequest: {
+              files: { pageInfo: { hasNextPage: !!next, endCursor: next }, nodes: nodes.map(([path, viewerViewedState]) => ({ path, viewerViewedState })) }
+            }
+          }
+        }
+      })
+    respond = (url, body) => {
+      if (url.includes('/pulls/5/files')) return ok([file('a.ts'), file('b.ts'), file('c.ts'), file('d.ts')])
+      const after = (body as { variables: { after: string | null } }).variables.after
+      return after === null
+        ? page(
+            [
+              ['a.ts', 'VIEWED'],
+              ['b.ts', 'DISMISSED']
+            ],
+            'cursor1'
+          )
+        : page([['c.ts', 'UNVIEWED']], null)
+    }
+    const files = await prs.pullRequestFiles(dir, 5)
+    expect(files.map((f) => [f.path, f.viewed])).toEqual([
+      ['a.ts', 'viewed'],
+      ['b.ts', 'dismissed'],
+      ['c.ts', 'unviewed'],
+      ['d.ts', 'unviewed']
+    ])
+    expect(gql().map((q) => q.variables)).toEqual([
+      { owner: 'acme', name: 'app', number: 5, after: null },
+      { owner: 'acme', name: 'app', number: 5, after: 'cursor1' }
+    ])
+    expect(files[0].diff?.hunks).toHaveLength(1)
+  })
+
+  it('still shows the files when GitHub can’t say which were viewed', async () => {
+    respond = (url) =>
+      url.includes('/pulls/5/files')
+        ? ok([{ filename: 'a.ts', status: 'added', additions: 1, deletions: 0 }])
+        : ok({ errors: [{ message: "Field 'viewerViewedState' doesn't exist on type 'PullRequestChangedFile'" }] })
+    expect(await prs.pullRequestFiles(dir, 5)).toMatchObject([{ path: 'a.ts', viewed: null }])
+  })
+
+  it('marks and unmarks files as viewed', async () => {
+    await prs.setFileViewed(dir, pr, 'src/a.ts', true)
+    expect(gql()[0].query).toContain(' markFileAsViewed(')
+    expect(gql()[0].variables).toEqual({ id: 'PR_1', path: 'src/a.ts' })
+    calls = []
+    await prs.setFileViewed(dir, pr, 'src/a.ts', false)
+    expect(gql()[0].query).toContain('unmarkFileAsViewed(')
+    expect(gql()[0].variables).toEqual({ id: 'PR_1', path: 'src/a.ts' })
+  })
+
   it('surfaces GraphQL errors', async () => {
     respond = () => ok({ errors: [{ message: 'Pull request is not mergeable' }] })
     await expect(prs.mergePullRequest(dir, pr, 'MERGE', { expectedHeadOid: 'h' })).rejects.toThrow('Pull request is not mergeable')

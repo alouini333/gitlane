@@ -46,6 +46,7 @@ Gitlane is a desktop Git client built around a clear, colorful commit graph, pai
 - A sidebar of PRs filtered by *Review requests*, *Assigned to me*, *Created by me*, *Involves me* or *All*, with review and CI status.
 - A full PR page: conversation, commits, checks and files changed.
 - Comment on any line or range, start a review, then approve, request changes or comment. Reply to and resolve threads.
+- Tick **Viewed** on each file as you go. It's saved on GitHub, so you pick up where you left off, in Gitlane or on github.com.
 - Merge, squash or rebase. Edit, close and reopen PRs, toggle draft, and set reviewers, assignees and labels.
 - Create PRs from any branch, and `@mention` people with autocomplete.
 

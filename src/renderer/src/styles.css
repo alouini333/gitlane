@@ -2394,6 +2394,69 @@ body.resizing .splitter {
   gap: 3px;
   font-size: 11px;
 }
+.file-card.viewed .file-card-path {
+  color: var(--dim);
+}
+.file-changed {
+  flex: none;
+  padding: 0 6px;
+  border-radius: 3px;
+  font-size: 11px;
+  color: var(--yellow);
+  background: rgba(217, 163, 58, 0.12);
+}
+.file-viewed {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-left: 4px;
+  padding: 2px 8px 2px 6px;
+  border: 1px solid var(--border);
+  border-radius: 5px;
+  font-size: 12px;
+  color: var(--dim);
+  cursor: pointer;
+}
+.file-viewed:hover {
+  color: var(--text);
+  background: var(--hover);
+}
+.file-viewed.on {
+  color: var(--text);
+  border-color: rgba(47, 140, 240, 0.45);
+  background: var(--sel);
+}
+.file-viewed input {
+  margin: 0;
+}
+.files-hint {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.files-viewed {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-left: 10px;
+  color: var(--text);
+}
+.viewed-bar {
+  width: 64px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--bg-4);
+  overflow: hidden;
+}
+.viewed-bar > span {
+  display: block;
+  height: 100%;
+  background: var(--green);
+  transition: width 0.15s;
+}
 .file-card-body {
   font-family: var(--mono);
   font-size: 12px;
